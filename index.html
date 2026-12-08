@@ -32,7 +32,11 @@ h1{margin:0 0 8px;font-size:20px}
 .row{padding:8px 0;border-bottom:1px solid #ddd}
 .row small{display:block;opacity:.6}
 #scan{background:#000;color:#fff}
-#vid{width:100%;max-height:60vh;background:#000}
+#cam{position:relative}
+#vid{display:block;width:100%;max-height:60vh;background:#000}
+#guide{position:absolute;left:8%;right:8%;top:30%;height:40%;border:3px dashed #fff;border-radius:12px;pointer-events:none}
+#cam.ok #guide{border:3px solid #4caf50}
+#msg{font-size:17px;min-height:3em;white-space:pre-line}
 #toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:var(--dark);color:#fff;padding:10px 18px;border-radius:20px;z-index:30;display:none}
 #err{color:#b00020;min-height:1.2em}
 </style>
@@ -63,14 +67,14 @@ h1{margin:0 0 8px;font-size:20px}
 <div id="detail" class="layer" hidden></div>
 
 <div id="scan" class="layer" hidden>
-  <video id="vid" playsinline muted></video>
-  <p id="msg">Îndreaptă camera spre codul de bare.</p>
+  <div id="cam"><video id="vid" playsinline muted></video><div id="guide"></div></div>
+  <p id="msg"></p>
   <input id="manual" inputmode="numeric" placeholder="sau scrie ISBN-ul">
-  <p><button class="go" id="manualGo">Adaugă</button> <button class="go" id="scanClose">Anulează</button></p>
+  <p><button class="go" id="manualGo">Adaugă</button> <button class="go" id="again" hidden>Scanează alta</button> <button class="go" id="scanClose">Închide</button></p>
 </div>
 
 <script>
-const API = 'https://script.google.com/macros/s/AKfycbyW_3ZQu_yIez5tIFi5qnaWb6FEBW1EPmfL1WuFAnBemZfniTMiRrCAj0RHQkLJGYPyvg/exec';
+const API = 'https://ronmilne-scotrom.github.io/biblioteca/';
 let pw = '', books = [], filter = 'all', stream, timer;
 try { pw = localStorage.getItem('pw') || ''; } catch (e) {}
 const $ = s => document.querySelector(s);
@@ -163,42 +167,79 @@ function openDetail(b) {
 }
 
 /* ---- scanning ---- */
-$('#add').onclick = async () => {
-  $('#scan').hidden = false; $('#manual').value = '';
-  if (!('BarcodeDetector' in window)) { $('#msg').textContent = 'Scanerul nu merge pe acest telefon. Scrie ISBN-ul.'; return; }
+let busy = false;
+
+function validIsbn13(s) {
+  if (!/^\d{13}$/.test(s)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += +s[i] * (i % 2 ? 3 : 1);
+  return (10 - sum % 10) % 10 === +s[12];
+}
+
+function beep() {
+  try { navigator.vibrate && navigator.vibrate(200); } catch (e) {}
+  try {
+    const a = new AudioContext(), o = a.createOscillator();
+    o.frequency.value = 880; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.15);
+  } catch (e) {}
+}
+
+function setMsg(t) { $('#msg').textContent = t; }
+function stopCam() { clearInterval(timer); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+function closeScan() { stopCam(); $('#scan').hidden = true; }
+
+async function startScan() {
+  busy = false;
+  $('#scan').hidden = false; $('#cam').hidden = false; $('#cam').classList.remove('ok');
+  $('#again').hidden = true; $('#manualGo').hidden = false; $('#manual').value = '';
+  if (!('BarcodeDetector' in window)) { $('#cam').hidden = true; setMsg('Scanerul nu merge pe acest telefon. Scrie ISBN-ul.'); return; }
+  setMsg('Pune codul de bare în cadru și ține telefonul nemișcat.');
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
     const v = $('#vid'); v.srcObject = stream; await v.play();
     const det = new BarcodeDetector({ formats: ['ean_13'] });
     timer = setInterval(async () => {
+      if (busy) return;
       try {
         const c = (await det.detect(v)).find(x => /^97[89]\d{10}$/.test(x.rawValue));
-        if (c) { closeScan(); addIsbn(c.rawValue); }
+        if (!c) return;
+        if (!validIsbn13(c.rawValue)) { setMsg('Citire nesigură, mai încerc...'); return; }
+        busy = true; stopCam(); $('#cam').classList.add('ok'); beep();
+        addIsbn(c.rawValue);
       } catch (e) {}
     }, 300);
-  } catch (e) { $('#msg').textContent = 'Nu pot deschide camera. Scrie ISBN-ul.'; }
+  } catch (e) { $('#cam').hidden = true; setMsg('Nu pot deschide camera. Scrie ISBN-ul.'); }
+}
+
+$('#add').onclick = startScan;
+$('#again').onclick = startScan;
+$('#scanClose').onclick = closeScan;
+$('#manualGo').onclick = () => {
+  const v = $('#manual').value.replace(/[^0-9Xx]/g, '');
+  if (v.length === 13 && !validIsbn13(v)) return setMsg('ISBN invalid. Verifică cifrele.');
+  if (v.length !== 10 && v.length !== 13) return setMsg('ISBN-ul trebuie să aibă 10 sau 13 cifre.');
+  stopCam(); addIsbn(v);
 };
 
-function closeScan() {
-  clearInterval(timer);
-  if (stream) stream.getTracks().forEach(t => t.stop());
-  stream = null; $('#scan').hidden = true;
-}
-$('#scanClose').onclick = closeScan;
-$('#manualGo').onclick = () => { const v = $('#manual').value; closeScan(); addIsbn(v); };
-
 async function addIsbn(isbn, force) {
-  toast('Se adaugă...');
+  busy = true; stopCam();
+  $('#manualGo').hidden = true;
+  setMsg('✔ Cod citit: ' + isbn + '\nSe adaugă cartea...');
+  let msg;
   try {
     const r = await call({ action: 'add', isbn, force });
     if (r.error === 'duplicate') {
       if (confirm('Cartea există deja. O adaugi încă o dată?')) return addIsbn(isbn, true);
-      return toast('Anulat');
+      msg = 'Anulat. Cartea nu a fost adăugată.';
+    } else if (!r.ok) {
+      msg = r.error === 'bad_isbn' ? 'ISBN invalid. Verifică cifrele.' : 'Eroare: ' + r.error;
+    } else if (r.book.title) {
+      msg = '✔ Adăugat: ' + r.book.title + (r.book.author ? ' – ' + r.book.author : '');
+    } else {
+      msg = '⚠ Adăugat, dar nu am găsit titlul. Scrie titlul și autorul în foaie (coloanele C și D).';
     }
-    if (!r.ok) return toast(r.error === 'bad_isbn' ? 'ISBN invalid.' : 'Eroare: ' + r.error);
-    toast('Adăugat: ' + (r.book.title || isbn));
-    load();
-  } catch (e) { toast('Nu s-a putut adăuga.'); }
+  } catch (e) { msg = 'Nu s-a putut adăuga. Verifică internetul și încearcă din nou.'; }
+  setMsg(msg); $('#again').hidden = false; load();
 }
 
 load();
