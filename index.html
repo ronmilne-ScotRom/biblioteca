@@ -195,7 +195,11 @@ async function startScan() {
   if (!('BarcodeDetector' in window)) { $('#cam').hidden = true; setMsg('Scanerul nu merge pe acest telefon. Scrie ISBN-ul.'); return; }
   setMsg('Pune codul de bare în cadru și ține telefonul nemișcat.');
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    const track = stream.getVideoTracks()[0];
+    const setFocus = m => track.applyConstraints({ advanced: [{ focusMode: m }] }).catch(() => {});
+    setFocus('continuous');
+    $('#vid').onclick = () => { setFocus('single-shot'); setTimeout(() => setFocus('continuous'), 1500); };
     const v = $('#vid'); v.srcObject = stream; await v.play();
     const det = new BarcodeDetector({ formats: ['ean_13'] });
     timer = setInterval(async () => {
