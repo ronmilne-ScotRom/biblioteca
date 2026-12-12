@@ -138,7 +138,12 @@ function render() {
   const g = $('#grid'); g.replaceChildren();
   list.forEach(b => {
     const d = document.createElement('div'); d.className = 'book';
-    d.appendChild(coverEl(b)); d.onclick = () => openDetail(b); g.appendChild(d);
+    const cv = document.createElement('div'); cv.className = 'cv'; cv.appendChild(coverEl(b));
+    const cap = document.createElement('div'); cap.className = 'cap';
+    const t = document.createElement('b'); t.textContent = b.title || b.isbn;
+    const au = document.createElement('span'); au.textContent = b.author || '';
+    cap.append(t, au); d.append(cv, cap);
+    d.onclick = () => openDetail(b); g.appendChild(d);
   });
 }
 
