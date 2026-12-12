@@ -5,7 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#dda76b">
 <title>Biblioteca Ancuței</title>
-<style>
+.book{aspect-ratio:auto;position:static;overflow:hidden}
+.cv{aspect-ratio:auto;position:relative;width:100%;padding-top:150%;background:#efe6d8}
+.book .cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.cap{padding:6px 7px 8px;font-size:12px;line-height:1.3}
+.cap b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cap span{display:block;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  <style>
 :root{--tan:#dda76b;--dark:#3b2a1a;--bg:#f7f8fa}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--dark)}
